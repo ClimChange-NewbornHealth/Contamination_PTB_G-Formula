@@ -24,7 +24,7 @@ Additional support: **(CR)²**, Chile, FONDAP/ANID 1523A0002
 
 :mailbox_with_mail: **José Daniel Conejeros** (<jdconejeros@uc.cl>), **Research Assistant / Repository Manager**
 
-**Research Collaborators**: Ismael Bravo, Felipe Cornejo, Axel Osses, & Tarik Benmarhnia
+**Research Collaborators**: Ismael Bravo, Felipe Cornejo, Axel Osses, Mauricio Osses, Laura Gallardo, & Tarik Benmarhnia
 
 ## :pushpin: Publication
 
@@ -171,9 +171,9 @@ Descriptive statistics for the full analytic cohort and preterm births (sex, par
 
 ### Figure 2. Distribution of Daily PM₂.₅, NO₂, and O₃ (Kriging)
 
-![](/02_Output/Descriptives/Map_Exposure_daily_mean_and_density_KRG.png)
+![](/02_Output/Descriptives/Density_distribution_with_summary_KRG.png)
 
-*Note*: Municipality-day concentrations from ordinary kriging. IDW analogue: Supplementary Figure S1 (`Histogram_IDW_panel_compiled.png`).
+*Note*: Panels A–C show the distribution of municipality-day concentrations from ordinary kriging (2010–2020, urban Santiago) with summary statistics (median [IQR], minimum, maximum) for observed concentrations and under a hypothetical 20% proportional reduction. IDW analogue: Supplementary Figure S1 (`Density_distribution_with_summary_IDW.png`).
 
 ### Figure 3. Hazard Ratios for Preterm Birth by Gestational Week (Multipollutant DLM)
 
@@ -217,7 +217,8 @@ Descriptive statistics for the full analytic cohort and preterm births (sex, par
 These support exploration and the supplement but are **not** numbered manuscript figures:
 
 - Preterm trends: `Preterm_trends_2010_2020.png` (`7.0`)
-- Spatial means and 20% density overlays: `Map_Exposure_daily_mean_and_density_KRG.png` (`7.1`)
+- Spatial means and density overlays (maps + histograms): `Map_Exposure_daily_mean_and_density_KRG.png` (`7.1`)
+- Season-by-year commune medians and annual deviation bar panels: `Map_season_year_*_KRG.png`, `Bar_year_median_deviation_KRG.png` (`7.1`)
 - Regional daily time series: `Time_distribution_pm25_no2_o3.png` (`7.1`)
 
 ---
@@ -265,9 +266,10 @@ Descriptive outputs from `7.1` are stored in `02_Output/Descriptives/`:
 - `Table_exposure_commune_PM25_O3_summary.xlsx`: municipality min/mean/max (Table S2)
 - `Table_Annual_Summary_Contaminants_Estimators.xlsx`: annual pollutant summaries
 - `Table_Municipality_Summary_Contaminants_Estimators.xlsx`: municipality summaries across estimators
+- `Density_distribution_with_summary_KRG.png` / `..._IDW.png`: Figure 2 and Supplementary Figure S1 (`7.1`)
 - `Map_Exposure_daily_mean_and_density_KRG.png` / `..._IDW.png`: repository spatial panels (`7.1`)
 - `Time_distribution_pm25_no2_o3.png`: daily regional means (`7.1`)
-- `Histogram_*`: Figure 2 and Supplementary Figure S1
+- `Histogram_*`: municipality-level histogram faceted plots (`7.1`)
 
 **Manuscript g-computation** (`14.x`): `02_Output/G-Form-Multi/` (`Summary_results/`, `Figures/`, `Heatmap/`, `Bootstrap/`).
 

@@ -22,15 +22,15 @@ g_expo_krg <- births_weeks |>
   summarise(
     pm25_mean = mean(pm25_krg, na.rm = TRUE),
     pm25_p50 = median(pm25_krg, na.rm = TRUE),
-    pm25_sd = sd(pm25_krg, na.rm = TRUE),
+    pm25_iqr = IQR(pm25_krg, na.rm = TRUE),
 
     no2_mean = mean(no2_krg, na.rm = TRUE),
     no2_p50 = median(no2_krg, na.rm = TRUE),
-    no2_sd = sd(no2_krg, na.rm = TRUE),
+    no2_iqr = IQR(no2_krg, na.rm = TRUE),
 
     o3_mean = mean(o3_krg, na.rm = TRUE),
     o3_p50 = median(o3_krg, na.rm = TRUE),
-    o3_sd = sd(o3_krg, na.rm = TRUE)
+    o3_iqr = IQR(o3_krg, na.rm = TRUE)
   ) |> 
   ungroup() |> 
   mutate(across(where(is.numeric), ~ format(round(.x, 2), nsmall = 2, decimal.mark = ".")))
@@ -40,15 +40,15 @@ g_expo_idw <- births_weeks |>
   summarise(
     pm25_mean = mean(pm25_idw, na.rm = TRUE),
     pm25_p50 = median(pm25_idw, na.rm = TRUE),
-    pm25_sd = sd(pm25_idw, na.rm = TRUE),
+    pm25_iqr = IQR(pm25_idw, na.rm = TRUE),
 
     no2_mean = mean(no2_idw, na.rm = TRUE),
     no2_p50 = median(no2_idw, na.rm = TRUE),
-    no2_sd = sd(no2_idw, na.rm = TRUE),
+    no2_iqr = IQR(no2_idw, na.rm = TRUE),
 
     o3_mean = mean(o3_idw, na.rm = TRUE),
     o3_p50 = median(o3_idw, na.rm = TRUE),
-    o3_sd = sd(o3_idw, na.rm = TRUE)
+    o3_iqr = IQR(o3_idw, na.rm = TRUE)
   ) |> 
   ungroup() |> 
   mutate(across(where(is.numeric), ~ format(round(.x, 2), nsmall = 2, decimal.mark = ".")))

@@ -42,12 +42,18 @@ summarise_exposure <- function(df, pm_col, o3_col, no2_col, method_label) {
       `PM2.5_Mean` = mean(.data[[pm_col]], na.rm = TRUE),
       `PM2.5_Min` = min(.data[[pm_col]], na.rm = TRUE),
       `PM2.5_Max` = max(.data[[pm_col]], na.rm = TRUE),
+      `PM2.5_P50` = median(.data[[pm_col]], na.rm = TRUE),
+      `PM2.5_IQR` = IQR(.data[[pm_col]], na.rm = TRUE),
       `O3_Mean` = mean(.data[[o3_col]], na.rm = TRUE),
       `O3_Min` = min(.data[[o3_col]], na.rm = TRUE),
       `O3_Max` = max(.data[[o3_col]], na.rm = TRUE),
+      `O3_P50` = median(.data[[o3_col]], na.rm = TRUE),
+      `O3_IQR` = IQR(.data[[o3_col]], na.rm = TRUE),
       `NO2_Mean` = mean(.data[[no2_col]], na.rm = TRUE),
       `NO2_Min` = min(.data[[no2_col]], na.rm = TRUE),
       `NO2_Max` = max(.data[[no2_col]], na.rm = TRUE),
+      `NO2_P50` = median(.data[[no2_col]], na.rm = TRUE),
+      `NO2_IQR` = IQR(.data[[no2_col]], na.rm = TRUE),
       .groups = "drop"
     ) |>
     mutate(
@@ -69,12 +75,18 @@ summarise_exposure <- function(df, pm_col, o3_col, no2_col, method_label) {
       `PM2.5_Mean`,
       `PM2.5_Min`,
       `PM2.5_Max`,
+      `PM2.5_P50`,
+      `PM2.5_IQR`,
       `O3_Mean`,
       `O3_Min`,
       `O3_Max`,
+      `O3_P50`,
+      `O3_IQR`,
       `NO2_Mean`,
       `NO2_Min`,
-      `NO2_Max`
+      `NO2_Max`,
+      `NO2_P50`,
+      `NO2_IQR`
     ) |>
     mutate(
       across(
@@ -671,6 +683,12 @@ map_pollutant_specs <- list(
 
 exposure_reduction_factor <- 0.80
 
+density_panel_tag_expr <- list(
+  "PM2.5" = expression(bold("A.") ~ PM[2.5]),
+  "NO2" = expression(bold("B.") ~ NO[2]),
+  "O3" = expression(bold("C.") ~ O[3])
+)
+
 map_fill_alpha <- 0.58
 exposure_target_quantile <- 0.80
 warning_icon_path <- file.path(data_out, "assets", "warning_icon.png")
@@ -761,11 +779,20 @@ fetch_rm_basemap <- function(lims, zoom = 11) {
     warning("maptiles not available; maps will render without basemap.")
     return(NULL)
   }
+  old_dec <- getOption("OutDec")
+  on.exit(options(OutDec = old_dec), add = TRUE)
+  options(OutDec = ".")
   bounds <- sf::st_bbox(
-    c(lims$xmin, lims$ymin, lims$xmax, lims$ymax),
+    c(
+      xmin = lims$xmin,
+      ymin = lims$ymin,
+      xmax = lims$xmax,
+      ymax = lims$ymax
+    ),
     crs = sf::st_crs(4326)
   )
   providers <- c(
+    "Esri.WorldGrayCanvas",
     "Esri.WorldGrayCanvas",
     "OpenStreetMap",
     "CartoDB.PositronNoLabels"
@@ -876,6 +903,18 @@ theme_density_panel <- function() {
       axis.text = element_text(size = 8),
       axis.title = element_text(size = 9),
       plot.margin = margin(t = 28, r = 6, b = 4, l = 6)
+    )
+}
+
+theme_density_panel_facet_title <- function() {
+  theme_density_panel() +
+    theme(
+      plot.tag = element_blank(),
+      plot.title = element_text(size = 11.5, hjust = 0, vjust = 0, margin = margin(b = 10, t = 0)),
+      plot.title.position = "panel",
+      plot.margin = margin(t = 6, r = 6, b = 0, l = 6),
+      axis.text = element_text(size = 9),
+      axis.title = element_text(size = 9.5)
     )
 }
 
@@ -990,7 +1029,8 @@ plot_daily_density_panel <- function(
     palette_colors,
     fill_limits,
     xlab,
-    panel_tag = NULL) {
+    panel_tag = NULL,
+    panel_title = NULL) {
   dat_natural <- tibble::tibble(value = daily_values)
   dat_natural <- dat_natural[is.finite(dat_natural$value), , drop = FALSE]
   dat_reduced <- tibble::tibble(value = dat_natural$value * exposure_reduction_factor)
@@ -1006,7 +1046,7 @@ plot_daily_density_panel <- function(
   line_col <- palette_colors[[length(palette_colors)]]
   label_pos <- density_below_cut_label_coords(dat_natural$value, p80, r_min)
 
-  ggplot2::ggplot() +
+  p <- ggplot2::ggplot() +
     ggplot2::geom_density(
       data = dat_natural,
       ggplot2::aes(x = value),
@@ -1042,12 +1082,171 @@ plot_daily_density_panel <- function(
       vjust = 0.5
     ) +
     ggplot2::labs(
-      tag = panel_tag,
+      title = panel_title,
+      tag = if (is.null(panel_title)) panel_tag else NULL,
       x = xlab,
       y = "Density"
     ) +
-    ggplot2::coord_cartesian(clip = "off") +
-    theme_density_panel()
+    ggplot2::coord_cartesian(clip = "off")
+
+  if (is.null(panel_title)) {
+    p <- p + theme_density_panel()
+  } else {
+    p <- p + theme_density_panel_facet_title()
+  }
+  p
+}
+
+exposure_distribution_summary_cells <- function(x, multiply = 1) {
+  x <- x[is.finite(x)] * multiply
+  if (!length(x)) {
+    return(c(median_iqr = NA_character_, min_val = NA_character_, max_val = NA_character_))
+  }
+  q <- stats::quantile(
+    x,
+    probs = c(0.25, 0.5, 0.75),
+    na.rm = TRUE,
+    type = 7
+  )
+  dec <- if (multiply < 1 && stats::median(x, na.rm = TRUE) < 15) {
+    2L
+  } else {
+    1L
+  }
+  fmt <- function(v) {
+    format(round(v, dec), nsmall = dec, decimal.mark = ".", trim = TRUE)
+  }
+  iqr_width <- q[[3L]] - q[[1L]]
+  c(
+    median_iqr = paste0(fmt(q[[2L]]), " (", fmt(iqr_width), ")"),
+    min_val = fmt(min(x)),
+    max_val = fmt(max(x))
+  )
+}
+
+build_density_summary_table_grob <- function(natural_values) {
+  real <- exposure_distribution_summary_cells(natural_values, multiply = 1)
+  reduced <- exposure_distribution_summary_cells(
+    natural_values,
+    multiply = exposure_reduction_factor
+  )
+  cell_or_dash <- function(v) {
+    if (is.na(v) || !nzchar(v)) "-" else v
+  }
+
+  tbl_body <- data.frame(
+    `Median (IQR)` = c(
+      cell_or_dash(real["median_iqr"]),
+      cell_or_dash(reduced["median_iqr"])
+    ),
+    Minimum = c(cell_or_dash(real["min_val"]), cell_or_dash(reduced["min_val"])),
+    Maximum = c(cell_or_dash(real["max_val"]), cell_or_dash(reduced["max_val"])),
+    check.names = FALSE,
+    stringsAsFactors = FALSE
+  )
+  rownames(tbl_body) <- c("Observed", "20% reduction")
+
+  gridExtra::tableGrob(
+    tbl_body,
+    rows = rownames(tbl_body),
+    cols = colnames(tbl_body),
+    theme = gridExtra::ttheme_minimal(
+      base_size = 10.5,
+      padding = grid::unit(c(4.5, 4.5), "mm"),
+      rowhead = list(
+        fg_params = list(hjust = 0, x = grid::unit(2, "mm"), fontface = "plain"),
+        bg_params = list(fill = c("#FAFAFA", "#FFFFFF"), alpha = 1)
+      ),
+      core = list(
+        fg_params = list(hjust = 0.5, x = 0.5),
+        bg_params = list(fill = c("#FAFAFA", "#FFFFFF"), alpha = 1)
+      ),
+      colhead = list(
+        fg_params = list(fontface = "bold", hjust = 0.5, x = 0.5),
+        bg_params = list(fill = "#F0F0F0", alpha = 1)
+      )
+    )
+  )
+}
+
+plot_summary_table_panel <- function(table_grob) {
+  ggplot2::ggplot() +
+    ggplot2::annotation_custom(
+      table_grob,
+      xmin = -Inf,
+      xmax = Inf,
+      ymin = -Inf,
+      ymax = Inf
+    ) +
+    ggplot2::theme_void() +
+    ggplot2::theme(plot.margin = ggplot2::margin(t = -14, r = 4, b = 4, l = 4))
+}
+
+build_density_table_figure <- function(
+    df,
+    method_tag = c("KRG", "IDW")) {
+  method_tag <- match.arg(method_tag)
+  col_panels <- list()
+
+  for (i in seq_along(map_pollutant_specs)) {
+    spec <- map_pollutant_specs[[i]]
+    val_col <- if (method_tag == "KRG") spec$krg_col else spec$idw_col
+    pal <- map_pollutant_palettes[[spec$label]]
+    daily_limits_poll <- pollutant_value_limits(df[[val_col]])
+    panel_title <- density_panel_tag_expr[[spec$label]]
+
+    p_density <- plot_daily_density_panel(
+      daily_values = df[[val_col]],
+      palette_colors = pal,
+      fill_limits = daily_limits_poll,
+      xlab = spec$xlab,
+      panel_title = panel_title
+    )
+
+    p_table <- plot_summary_table_panel(
+      build_density_summary_table_grob(df[[val_col]])
+    )
+
+    col_panels[[i]] <- ggpubr::ggarrange(
+      p_density,
+      p_table,
+      ncol = 1,
+      nrow = 2,
+      heights = c(1.27, 0.46),
+      align = "v"
+    )
+  }
+
+  panel <- ggpubr::ggarrange(
+    col_panels[[1L]],
+    col_panels[[2L]],
+    col_panels[[3L]],
+    ncol = 3,
+    nrow = 1,
+    widths = c(1, 1, 1),
+    align = "hv"
+  )
+
+  out_file <- paste0(
+    data_out,
+    "Density_distribution_with_summary_",
+    method_tag,
+    ".png"
+  )
+
+  ggplot2::ggsave(
+    filename = out_file,
+    plot = panel,
+    width = 32,
+    height = 18,
+    units = "cm",
+    res = 300,
+    bg = "white",
+    device = ragg::agg_png
+  )
+
+  message("Density + summary table (", method_tag, ") saved: ", out_file)
+  invisible(panel)
 }
 
 build_map_exposure_panel <- function(
@@ -1141,6 +1340,365 @@ build_map_exposure_panel <- function(
   invisible(list(panel = panel, map_plots = map_plots, density_plots = density_plots))
 }
 
+season_year_levels <- c("Summer", "Fall", "Winter", "Spring")
+lo_barnechea_code <- 13115
+
+lo_barnechea_urban_sfc <- function(target_crs) {
+  zones <- chilemapas::mapa_zonas |>
+    dplyr::filter(codigo_comuna == as.character(lo_barnechea_code))
+  if (!nrow(zones)) {
+    stop("No hay zonas censales para Lo Barnechea.")
+  }
+  if (!inherits(zones, "sf")) {
+    zones <- sf::st_as_sf(zones)
+  }
+  zones <- sf::st_transform(sf::st_make_valid(zones), target_crs)
+  urban <- sf::st_union(zones)
+  sf::st_sfc(urban, crs = target_crs)
+}
+
+clip_lo_barnechea_urban <- function(geo) {
+  idx <- which(geo$codigo_comuna == lo_barnechea_code)
+  if (!length(idx)) {
+    return(geo)
+  }
+  sf::st_geometry(geo)[idx] <- lo_barnechea_urban_sfc(sf::st_crs(geo))
+  sf::st_make_valid(geo)
+}
+
+build_season_year_map_sf <- function(df, val_col) {
+  mun <- df |>
+    dplyr::mutate(year = lubridate::year(date)) |>
+    dplyr::filter(.data$season %in% season_year_levels, !is.na(.data$year)) |>
+    dplyr::group_by(com, year, season) |>
+    dplyr::summarise(
+      map_value = stats::median(.data[[val_col]], na.rm = TRUE),
+      .groups = "drop"
+    ) |>
+    dplyr::mutate(map_value = dplyr::if_else(is.finite(map_value), map_value, NA_real_))
+
+  years <- sort(unique(mun$year))
+  grid <- tidyr::expand_grid(
+    com = com_suburb,
+    year = years,
+    season = season_year_levels
+  )
+  mun <- grid |>
+    dplyr::left_join(mun, by = c("com", "year", "season"))
+
+  geo <- chilemapas::mapa_comunas |>
+    dplyr::mutate(codigo_comuna = as.numeric(codigo_comuna)) |>
+    dplyr::filter(codigo_comuna %in% com_suburb)
+
+  if (!inherits(geo, "sf")) {
+    geo <- sf::st_as_sf(geo)
+  }
+  geo <- geo |>
+    dplyr::select(codigo_comuna) |>
+    sf::st_transform(4326) |>
+    clip_lo_barnechea_urban()
+
+  dat <- dplyr::left_join(
+    geo,
+    mun,
+    by = c("codigo_comuna" = "com"),
+    relationship = "many-to-many"
+  )
+  dat <- sf::st_make_valid(dat)
+  dat$season <- factor(dat$season, levels = season_year_levels)
+  dat$year <- factor(dat$year, levels = as.character(years))
+  dat
+}
+
+plot_season_year_facet_map <- function(
+    map_sf,
+    palette_colors,
+    legend_title,
+    map_ctx) {
+  fill_limits <- pollutant_value_limits(map_sf$map_value)
+  brks <- legend_breaks_five(map_sf$map_value)
+
+  layer_basemap <- function() {
+    if (!is.null(map_ctx$map_base) && requireNamespace("tidyterra", quietly = TRUE)) {
+      tidyterra::geom_spatraster_rgb(data = map_ctx$map_base, maxcell = 2e5)
+    } else {
+      ggplot2::annotate(
+        "rect", xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = Inf, fill = "grey92"
+      )
+    }
+  }
+
+  lims <- map_ctx$lims
+  ggplot2::ggplot() +
+    layer_basemap() +
+    ggplot2::geom_sf(
+      data = map_sf,
+      ggplot2::aes(fill = map_value),
+      color = NA,
+      linewidth = 0,
+      alpha = map_fill_alpha
+    ) +
+    ggplot2::geom_sf(
+      data = map_ctx$outlines,
+      fill = NA,
+      color = "black",
+      linewidth = 0.22,
+      inherit.aes = FALSE
+    ) +
+    ggplot2::geom_sf(
+      data = map_ctx$urb_boundary,
+      fill = NA,
+      color = "black",
+      linewidth = 0.4,
+      inherit.aes = FALSE
+    ) +
+    ggplot2::scale_fill_gradientn(
+      colors = palette_colors,
+      limits = fill_limits,
+      oob = scales::squish,
+      name = legend_title,
+      na.value = "gray90",
+      breaks = brks,
+      labels = legend_labels_1dec,
+      guide = ggplot2::guide_colorbar(
+        barwidth = 16,
+        barheight = 0.5,
+        nbin = 5,
+        label.position = "bottom",
+        title.position = "top",
+        direction = "horizontal"
+      )
+    ) +
+    ggplot2::coord_sf(
+      crs = sf::st_crs(4326),
+      expand = FALSE,
+      xlim = c(lims$xmin, lims$xmax),
+      ylim = c(lims$ymin, lims$ymax)
+    ) +
+    ggplot2::facet_grid(year ~ season, drop = FALSE, switch = "y") +
+    panel_tag_theme(show_legend = TRUE) +
+    ggplot2::theme(
+      strip.text = ggplot2::element_text(
+        size = 13, face = "bold", colour = "grey15",
+        margin = ggplot2::margin(5, 6, 5, 6)
+      ),
+      strip.text.y.left = ggplot2::element_text(angle = 0, hjust = 0.5),
+      strip.background = ggplot2::element_rect(fill = "white", colour = "grey80"),
+      legend.title = ggplot2::element_text(size = 14, face = "bold"),
+      legend.text = ggplot2::element_text(size = 12),
+      panel.spacing = grid::unit(0.15, "lines"),
+      plot.margin = ggplot2::margin(6, 6, 6, 6)
+    )
+}
+
+season_year_basemap_cache <- new.env(parent = emptyenv())
+
+build_season_year_facet_context <- function(map_sf) {
+  outlines <- map_sf |>
+    dplyr::group_by(codigo_comuna) |>
+    dplyr::slice(1) |>
+    dplyr::ungroup() |>
+    dplyr::select(codigo_comuna)
+  bb <- sf::st_bbox(outlines)
+  pad <- 0.012
+  lims <- list(
+    xmin = unname(bb[["xmin"]]) - pad,
+    xmax = unname(bb[["xmax"]]) + pad,
+    ymin = unname(bb[["ymin"]]) - pad,
+    ymax = unname(bb[["ymax"]]) + pad
+  )
+  if (is.null(season_year_basemap_cache$map_base)) {
+    season_year_basemap_cache$map_base <- fetch_rm_basemap(lims, zoom = 11)
+  }
+  list(
+    lims = lims,
+    map_base = season_year_basemap_cache$map_base,
+    outlines = outlines,
+    urb_boundary = sf::st_boundary(sf::st_union(sf::st_make_valid(outlines)))
+  )
+}
+
+build_season_year_map_figure <- function(
+    df,
+    spec,
+    map_ctx = NULL,
+    method_tag = c("KRG", "IDW")) {
+  method_tag <- match.arg(method_tag)
+  val_col <- if (method_tag == "KRG") spec$krg_col else spec$idw_col
+  map_sf <- build_season_year_map_sf(df, val_col)
+  map_ctx <- build_season_year_facet_context(map_sf)
+  pal <- map_pollutant_palettes[[spec$label]]
+
+  legend_title <- switch(
+    spec$label,
+    "PM2.5" = expression("PM"[2.5] * " median (" * mu * "g/m"^3 * ")"),
+    "NO2" = expression("NO"[2] * " median (ppbv)"),
+    "O3" = expression("O"[3] * " median (ppbv)"),
+    spec$legend_title
+  )
+  panel <- plot_season_year_facet_map(
+    map_sf = map_sf,
+    palette_colors = pal,
+    legend_title = legend_title,
+    map_ctx = map_ctx
+  )
+
+  n_years <- nlevels(map_sf$year)
+  n_seasons <- nlevels(map_sf$season)
+  lims <- map_ctx$lims
+  lat_mid <- (lims$ymin + lims$ymax) / 2
+  # coord_sf draws longitude shorter than latitude away from the equator.
+  aspect <- as.numeric(
+    ((lims$xmax - lims$xmin) / (lims$ymax - lims$ymin)) * cos(lat_mid * pi / 180)
+  )
+  panel_h <- 5.0
+  fig_width <- panel_h * aspect * n_seasons + 1.8
+  fig_height <- 3.0 + n_years * panel_h
+  out_file <- paste0(
+    data_out,
+    "Map_season_year_",
+    gsub("\\.", "", spec$label),
+    "_",
+    method_tag,
+    ".png"
+  )
+
+  ggplot2::ggsave(
+    filename = out_file,
+    plot = panel,
+    width = fig_width,
+    height = fig_height,
+    units = "cm",
+    dpi = 600,
+    bg = "white",
+    device = ragg::agg_png,
+    limitsize = FALSE
+  )
+
+  message("Season-year map (", spec$label, ", ", method_tag, ") saved: ", out_file)
+  invisible(panel)
+}
+
+build_year_median_deviation <- function(df, val_col) {
+  commune_order <- df |>
+    dplyr::distinct(com, name_com) |>
+    dplyr::arrange(com)
+
+  annual <- df |>
+    dplyr::mutate(year = lubridate::year(date)) |>
+    dplyr::filter(!is.na(.data$year)) |>
+    dplyr::group_by(com, name_com, year) |>
+    dplyr::summarise(
+      commune_median = stats::median(.data[[val_col]], na.rm = TRUE),
+      .groups = "drop"
+    ) |>
+    dplyr::mutate(
+      commune_median = dplyr::if_else(is.finite(commune_median), commune_median, NA_real_)
+    ) |>
+    dplyr::group_by(year) |>
+    dplyr::mutate(
+      year_median = stats::median(commune_median, na.rm = TRUE),
+      deviation = commune_median - year_median
+    ) |>
+    dplyr::ungroup()
+
+  years <- sort(unique(annual$year))
+  dat <- tidyr::expand_grid(commune_order, year = years) |>
+    dplyr::left_join(annual, by = c("com", "name_com", "year"))
+  dat$name_com <- factor(dat$name_com, levels = commune_order$name_com)
+  dat$year <- factor(dat$year, levels = as.character(years))
+  dat
+}
+
+year_deviation_legend_title <- function(label) {
+  switch(
+    label,
+    "PM2.5" = expression("PM"[2.5] * " difference from the annual median (" * mu * "g/m"^3 * ")"),
+    "NO2" = expression("NO"[2] * " difference from the annual median (ppbv)"),
+    "O3" = expression("O"[3] * " difference from the annual median (ppbv)"),
+    "Difference from the annual median"
+  )
+}
+
+plot_year_median_deviation <- function(dat, legend_title) {
+  rng <- max(abs(dat$deviation), na.rm = TRUE)
+  step <- if (rng <= 2) 0.5 else if (rng <= 5) 1 else 2
+  side <- ceiling(rng / step) * step
+  x_lim <- side * 1.35
+  ggplot2::ggplot(dat, ggplot2::aes(x = deviation, y = name_com, fill = deviation)) +
+    ggplot2::geom_col(width = 0.72, na.rm = TRUE) +
+    ggplot2::geom_vline(xintercept = 0, linewidth = 0.4, colour = "black") +
+    ggplot2::scale_fill_gradient2(
+      low = "#D73027",
+      mid = "white",
+      high = "#2166AC",
+      midpoint = 0,
+      limits = c(-rng, rng),
+      oob = scales::squish,
+      name = legend_title,
+      labels = scales::label_number(decimal.mark = ".", accuracy = 0.1),
+      guide = ggplot2::guide_colorbar(
+        barwidth = 12,
+        barheight = 0.45,
+        title.position = "top",
+        title.hjust = 0.5,
+        direction = "horizontal"
+      )
+    ) +
+    ggplot2::scale_x_continuous(
+      limits = c(-x_lim, x_lim),
+      breaks = c(-side, 0, side),
+      labels = scales::label_number(decimal.mark = ".", accuracy = 0.1),
+      expand = ggplot2::expansion(mult = 0.02)
+    ) +
+    ggplot2::scale_y_discrete(limits = rev(levels(dat$name_com)), drop = FALSE) +
+    ggplot2::facet_wrap(~year, nrow = 1) +
+    ggplot2::labs(x = NULL, y = NULL) +
+    ggplot2::theme_light(base_size = 10) +
+    ggplot2::theme(
+      strip.background = ggplot2::element_rect(fill = "white", colour = "grey80"),
+      strip.text = ggplot2::element_text(size = 15, face = "bold", colour = "grey15"),
+      legend.position = "top",
+      legend.title = ggplot2::element_text(size = 14, face = "bold"),
+      legend.text = ggplot2::element_text(size = 12),
+      legend.margin = ggplot2::margin(t = 0, b = 2),
+      panel.grid = ggplot2::element_blank(),
+      axis.text.y = ggplot2::element_text(size = 9, colour = "grey15"),
+      axis.text.x = ggplot2::element_text(size = 10),
+      panel.spacing.x = grid::unit(0.85, "cm"),
+      plot.margin = ggplot2::margin(4, 8, 4, 4)
+    )
+}
+
+build_year_median_deviation_figure <- function(
+    df,
+    method_tag = c("KRG", "IDW")) {
+  method_tag <- match.arg(method_tag)
+  row_plots <- lapply(map_pollutant_specs, function(spec) {
+    val_col <- if (method_tag == "KRG") spec$krg_col else spec$idw_col
+    dat <- build_year_median_deviation(df, val_col)
+    plot_year_median_deviation(dat, year_deviation_legend_title(spec$label))
+  })
+  panel <- patchwork::wrap_plots(row_plots, ncol = 1)
+  n_years <- nlevels(row_plots[[1]]$data$year)
+  fig_width <- 4.8 + n_years * 4.3
+  fig_height <- 40
+  out_file <- paste0(data_out, "Bar_year_median_deviation_", method_tag, ".png")
+  ggplot2::ggsave(
+    filename = out_file,
+    plot = panel,
+    width = fig_width,
+    height = fig_height,
+    units = "cm",
+    dpi = 300,
+    bg = "white",
+    device = ragg::agg_png,
+    limitsize = FALSE
+  )
+  message("Year-median deviation (", method_tag, ") saved: ", out_file)
+  invisible(panel)
+}
+
 ensure_warning_icon_png(warning_icon_path)
 
 mun_means_map <- exposure_urb |>
@@ -1154,4 +1712,13 @@ map_ctx_urb <- build_map_context_urb(map_sf_urb_panel)
 
 map_panel_krg <- build_map_exposure_panel(exposure_urb, "KRG", map_ctx = map_ctx_urb)
 map_panel_idw <- build_map_exposure_panel(exposure_urb, "IDW", map_ctx = map_ctx_urb)
+
+for (spec in map_pollutant_specs) {
+  build_season_year_map_figure(exposure_urb, spec, map_ctx_urb, method_tag = "KRG")
+}
+
+build_year_median_deviation_figure(exposure_urb, method_tag = "KRG")
+
+build_density_table_figure(exposure_urb, "KRG")
+build_density_table_figure(exposure_urb, "IDW")
 

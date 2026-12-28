@@ -91,51 +91,63 @@ ggsave(filename = paste0(data_out, "Preterm_trends_2010_2020", ".png"), # "Prete
 
 # Descriptive stats table 
 
-tab1 <-  births |> 
-   select(
-          birth_preterm,
-          tbw, weeks, sex,  
-          age_group_mom, educ_group_mom, job_group_mom,
-          age_group_dad, educ_group_dad, job_group_dad, 
-          year_nac, month_nac, 
-          sovi, vulnerability
-          
-   ) |> 
-   mutate(
-    birth_preterm=factor(birth_preterm)
-   ) |> 
-   st(,
-   digits = 1, 
-   out="return", 
-   add.median = TRUE,
-   fixed.digits = TRUE, 
-   simple.kable = FALSE,
-   title="",
-   numformat = NA) |> 
-   data.frame() 
+median_iqr_vars <- c("tbw", "weeks")
 
+format_median_iqr <- function(q25, q50, q75, digits = 1L) {
+  fmt <- function(x) format(round(x, digits), nsmall = digits, trim = TRUE)
+  paste0(fmt(q50), " (", fmt(q75 - q25), ")")
+}
+
+build_descriptive_table <- function(df, include_preterm_indicator = FALSE) {
+  desc_df <- df |>
+    dplyr::select(
+      dplyr::any_of(c(
+        if (include_preterm_indicator) "birth_preterm",
+        "tbw", "weeks", "sex",
+        "age_group_mom", "educ_group_mom", "job_group_mom",
+        "age_group_dad", "educ_group_dad", "job_group_dad",
+        "year_nac", "month_nac",
+        "sovi", "vulnerability"
+      ))
+    )
+  if (include_preterm_indicator) {
+    desc_df <- desc_df |> dplyr::mutate(birth_preterm = factor(birth_preterm))
+  }
+  out <- desc_df |>
+    st(
+      digits = 1,
+      out = "return",
+      add.median = TRUE,
+      fixed.digits = TRUE,
+      simple.kable = FALSE,
+      title = "",
+      numformat = NA
+    ) |>
+    data.frame()
+
+  tab_mid <- out
+  idx <- tab_mid$Variable %in% median_iqr_vars
+  if (any(idx)) {
+    tab_mid[idx, "Mean"] <- format_median_iqr(
+      as.numeric(tab_mid[idx, "Pctl..25"]),
+      as.numeric(tab_mid[idx, "Pctl..50"]),
+      as.numeric(tab_mid[idx, "Pctl..75"])
+    )
+    stat_cols <- c("Std..Dev.", "Min", "Pctl..25", "Pctl..50", "Pctl..75", "Max")
+    stat_cols <- intersect(stat_cols, names(tab_mid))
+    tab_mid[idx, stat_cols] <- ""
+    tab_mid$Variable[tab_mid$Variable == "tbw"] <- "Birth weight (g)"
+    tab_mid$Variable[tab_mid$Variable == "weeks"] <- "Gestational age (weeks)"
+  }
+  tab_mid
+}
+
+tab1 <- build_descriptive_table(births, include_preterm_indicator = TRUE)
 tab1
 
-tab2 <-  births |> 
-   filter(birth_preterm==1) |> 
-   select(
-          tbw, weeks, sex,  
-          age_group_mom, educ_group_mom, job_group_mom,
-          age_group_dad, educ_group_dad, job_group_dad, 
-          year_nac, month_nac, 
-          sovi, vulnerability
-          
-   ) |>  
-   st(,
-   digits = 1, 
-   out="return", 
-   add.median = TRUE,
-   fixed.digits = TRUE, 
-   simple.kable = FALSE,
-   title="",
-   numformat = NA) |> 
-   data.frame() 
-
+tab2 <- births |>
+  dplyr::filter(birth_preterm == 1) |>
+  build_descriptive_table(include_preterm_indicator = FALSE)
 tab2
 
 writexl::write_xlsx(list(tab1, tab2), path =  paste0(data_out,  "Descriptives_stats", ".xlsx"))

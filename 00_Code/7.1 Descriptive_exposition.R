@@ -683,6 +683,32 @@ map_pollutant_specs <- list(
 
 exposure_reduction_factor <- 0.80
 
+# Instrument detection limits (daily minima); values below are excluded from densities.
+pollutant_detection_limits <- list(
+  "PM2.5" = list(limit = 1, min_label = "<1"),
+  "NO2" = list(limit = 0.4, min_label = "0.40"),
+  "O3" = list(limit = 0.5, min_label = "0.50")
+)
+
+apply_detection_limit <- function(x, pollutant_label) {
+  lim <- pollutant_detection_limits[[pollutant_label]]$limit
+  x <- x[is.finite(x)]
+  x[x >= lim]
+}
+
+density_fill_limits <- function(x, pollutant_label) {
+  x_f <- apply_detection_limit(x, pollutant_label)
+  det <- pollutant_detection_limits[[pollutant_label]]$limit
+  if (!length(x_f)) {
+    return(c(det, det + 1))
+  }
+  r_max <- max(x_f)
+  if (!is.finite(r_max) || r_max <= det) {
+    r_max <- det + 1
+  }
+  c(det, r_max)
+}
+
 density_panel_tag_expr <- list(
   "PM2.5" = expression(bold("A.") ~ PM[2.5]),
   "NO2" = expression(bold("B.") ~ NO[2]),
@@ -1030,9 +1056,14 @@ plot_daily_density_panel <- function(
     fill_limits,
     xlab,
     panel_tag = NULL,
-    panel_title = NULL) {
+    panel_title = NULL,
+    pollutant_label = NULL) {
   dat_natural <- tibble::tibble(value = daily_values)
   dat_natural <- dat_natural[is.finite(dat_natural$value), , drop = FALSE]
+  if (!is.null(pollutant_label)) {
+    det_limit <- pollutant_detection_limits[[pollutant_label]]$limit
+    dat_natural <- dat_natural[dat_natural$value >= det_limit, , drop = FALSE]
+  }
   dat_reduced <- tibble::tibble(value = dat_natural$value * exposure_reduction_factor)
 
   r_min <- fill_limits[1]
@@ -1097,10 +1128,18 @@ plot_daily_density_panel <- function(
   p
 }
 
-exposure_distribution_summary_cells <- function(x, multiply = 1) {
-  x <- x[is.finite(x)] * multiply
+exposure_distribution_summary_cells <- function(
+    x,
+    pollutant_label,
+    multiply = 1) {
+  det <- pollutant_detection_limits[[pollutant_label]]
+  x <- apply_detection_limit(x, pollutant_label) * multiply
   if (!length(x)) {
-    return(c(median_iqr = NA_character_, min_val = NA_character_, max_val = NA_character_))
+    return(c(
+      median_iqr = NA_character_,
+      min_val = det$min_label,
+      max_val = NA_character_
+    ))
   }
   q <- stats::quantile(
     x,
@@ -1119,15 +1158,20 @@ exposure_distribution_summary_cells <- function(x, multiply = 1) {
   iqr_width <- q[[3L]] - q[[1L]]
   c(
     median_iqr = paste0(fmt(q[[2L]]), " (", fmt(iqr_width), ")"),
-    min_val = fmt(min(x)),
+    min_val = det$min_label,
     max_val = fmt(max(x))
   )
 }
 
-build_density_summary_table_grob <- function(natural_values) {
-  real <- exposure_distribution_summary_cells(natural_values, multiply = 1)
+build_density_summary_table_grob <- function(natural_values, pollutant_label) {
+  real <- exposure_distribution_summary_cells(
+    natural_values,
+    pollutant_label,
+    multiply = 1
+  )
   reduced <- exposure_distribution_summary_cells(
     natural_values,
+    pollutant_label,
     multiply = exposure_reduction_factor
   )
   cell_or_dash <- function(v) {
@@ -1192,7 +1236,7 @@ build_density_table_figure <- function(
     spec <- map_pollutant_specs[[i]]
     val_col <- if (method_tag == "KRG") spec$krg_col else spec$idw_col
     pal <- map_pollutant_palettes[[spec$label]]
-    daily_limits_poll <- pollutant_value_limits(df[[val_col]])
+    daily_limits_poll <- density_fill_limits(df[[val_col]], spec$label)
     panel_title <- density_panel_tag_expr[[spec$label]]
 
     p_density <- plot_daily_density_panel(
@@ -1200,11 +1244,12 @@ build_density_table_figure <- function(
       palette_colors = pal,
       fill_limits = daily_limits_poll,
       xlab = spec$xlab,
-      panel_title = panel_title
+      panel_title = panel_title,
+      pollutant_label = spec$label
     )
 
     p_table <- plot_summary_table_panel(
-      build_density_summary_table_grob(df[[val_col]])
+      build_density_summary_table_grob(df[[val_col]], spec$label)
     )
 
     col_panels[[i]] <- ggpubr::ggarrange(
